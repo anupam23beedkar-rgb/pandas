@@ -53,6 +53,25 @@ _khash_primitive_helper_dep = declare_dependency(
 m_dep = cc.find_library('m', required: false)
 fast_float = subproject('fast_float')
 fast_float_dep = fast_float.get_variable('fast_float_dep')
+xsimd = subproject('xsimd')
+xsimd_dep = xsimd.get_variable('xsimd_dep')
+
+simd = import('unstable-simd')
+moments_simd = simd.check(
+    'moments_simd',
+    # avx512f: 'src/moments_avx512f.cpp', # https://github.com/mesonbuild/meson/issues/2085
+    avx2: 'src/moments_avx2.cpp',
+    neon: 'src/moments_neon64.cpp',
+    include_directories: inc_pd,
+    dependencies: [xsimd_dep],
+    compiler: cxx,
+)
+moments_simd_default = static_library(
+    'moments_simd_default',
+    'src/moments_default.cpp',
+    include_directories: inc_pd,
+    dependencies: [xsimd_dep],
+)
 
 subdir('tslibs')
 
@@ -60,8 +79,14 @@ libs_sources = {
     # Dict of extension name -> dict of {sources, include_dirs, and deps}
     # numpy include dir is implicitly included
     'algos': {
-        'sources': ['algos.pyx', _algos_common_helper, _algos_take_helper],
-        'deps': [_khash_primitive_helper_dep, m_dep],
+        'sources': [
+            'algos.pyx',
+            'src/moments.cpp',
+            _algos_common_helper,
+            _algos_take_helper,
+        ],
+        'deps': [_khash_primitive_helper_dep, m_dep, xsimd_dep],
+        'link_with': [moments_simd[0], moments_simd_default],
     },
     'arrays': {'sources': ['arrays.pyx']},
     'groupby': {'sources': ['groupby.pyx'], 'deps': [m_dep]},
@@ -167,6 +192,8 @@ foreach ext_name, ext_dict : libs_sources
         cython_args: cython_args,
         include_directories: [inc_np, inc_pd],
         dependencies: ext_dict.get('deps', []),
+        override_options: ext_dict.get('override_options', []),
+        link_with: ext_dict.get('link_with', []),
         subdir: 'pandas/_libs',
         install: true,
     )
