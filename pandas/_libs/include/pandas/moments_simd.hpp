@@ -17,12 +17,37 @@ struct accumulate_moments_simd {
   template <class Arch>
   Moments operator()(Arch, const double *values, std::size_t n, int skipna,
                      const uint8_t *mask, int max_moment);
+
+  Moments serial(const double *values, std::size_t n, int skipna,
+                 const uint8_t *mask, int max_moment) {
+    Moments m = {0, 0.0, 0.0, 0.0, 0.0};
+    for (std::size_t i = 0; i < n; i++) {
+      double val = values[i];
+      if (mask && mask[i])
+        val = NAN;
+      if (skipna && std::isnan(val))
+        continue;
+      moments_add_value(&m, val, max_moment);
+    }
+    return m;
+  }
 };
+
+template <>
+inline Moments accumulate_moments_simd::operator()<xsimd::unavailable>(
+    xsimd::unavailable, const double *values, std::size_t n, int skipna,
+    const uint8_t *mask, int max_moment) {
+  return serial(values, n, skipna, mask, max_moment);
+}
+
 template <class Arch>
 Moments accumulate_moments_simd::operator()(Arch, const double *values,
                                             std::size_t n, int skipna,
                                             const uint8_t *mask,
                                             int max_moment) {
+#if defined(XSIMD_NO_SUPPORTED_ARCHITECTURE)
+  return serial(values, n, skipna, mask, max_moment);
+#else
   using batch_type = xsimd::batch<double, Arch>;
   constexpr std::size_t step = batch_type::size;
 
@@ -118,15 +143,16 @@ Moments accumulate_moments_simd::operator()(Arch, const double *values,
   }
 
   return moments_arr[0];
+#endif // defined(XSIMD_NO_SUPPORTED_ARCHITECTURE)
 }
 
-extern template Moments accumulate_moments_simd::operator()<xsimd::avx2>(
-    xsimd::avx2, const double *, std::size_t, int, const uint8_t *, int);
 extern template Moments
 accumulate_moments_simd::operator()<xsimd::default_arch>(xsimd::default_arch,
                                                          const double *,
                                                          std::size_t, int,
                                                          const uint8_t *, int);
+extern template Moments accumulate_moments_simd::operator()<xsimd::avx2>(
+    xsimd::avx2, const double *, std::size_t, int, const uint8_t *, int);
 extern template Moments accumulate_moments_simd::operator()<xsimd::neon64>(
     xsimd::neon64, const double *, std::size_t, int, const uint8_t *, int);
 } // namespace pandas::moments
