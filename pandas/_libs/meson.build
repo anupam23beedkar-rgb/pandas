@@ -89,7 +89,6 @@ libs_sources = {
     'algos': {
         'sources': [
             'algos.pyx',
-            'src/moments.cpp',
             _algos_common_helper,
             _algos_take_helper,
         ],
