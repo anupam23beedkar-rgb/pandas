@@ -31,27 +31,28 @@ static inline Moments accumulate_moments_dispatch(const double *values,
                                                   std::size_t n, int skipna,
                                                   const uint8_t *mask,
                                                   int max_moment) {
-#define dispatch_wrap(arch)                                                    \
-  pandas::moments::accumulate_moments_simd{}((arch){}, values, n, skipna,      \
-                                             mask, max_moment)
+  auto run_simd = [&](auto arch_tag) {
+    return pandas::moments::accumulate_moments_simd{}(arch_tag, values, n,
+                                                      skipna, mask, max_moment);
+  };
+
 #if defined(HAVE_AVX2)
-  if (xsimd::avx2::available()) {
-    return dispatch_wrap(xsimd::avx2);
-  }
+  if (xsimd::avx2::available())
+    return run_simd(xsimd::avx2{});
 #endif
+
 #if defined(HAVE_SSE2)
-  if (xsimd::sse2::available()) {
-    return dispatch_wrap(xsimd::sse2);
-  }
+  if (xsimd::sse2::available())
+    return run_simd(xsimd::sse2{});
 #endif
+
 #if defined(HAVE_NEON)
-  if (xsimd::neon64::available()) {
-    return dispatch_wrap(xsimd::neon64);
-  }
+  if (xsimd::neon64::available())
+    return run_simd(xsimd::neon64{});
 #endif
-  // Fallback scalar version
+
+  (void)run_simd;
   return accumulate_moments_serial(values, n, skipna, mask, max_moment);
-#undef dispatch_wrap
 }
 
 extern "C" Moments accumulate_moments_scalar(const double *values, size_t n,
