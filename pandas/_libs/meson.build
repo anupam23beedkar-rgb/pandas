@@ -61,9 +61,9 @@ simd = import('unstable-simd')
 moments_simd = simd.check(
     'moments_simd',
     # avx512f: 'src/moments_default.cpp', # https://github.com/mesonbuild/meson/issues/2085
-    avx2: 'src/moments_default.cpp',
-    sse2: 'src/moments_default.cpp',
-    neon: 'src/moments_default.cpp',
+    avx2: 'src/moments_avx2.cpp',
+    sse2: 'src/moments_sse2.cpp',
+    neon: 'src/moments_neon.cpp',
     include_directories: inc_pd,
     dependencies: [xsimd_dep],
     compiler: cxx,
