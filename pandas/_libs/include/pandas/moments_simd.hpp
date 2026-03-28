@@ -136,6 +136,7 @@ Moments accumulate_moments_simd::operator()(Arch, const double *values,
   }
 
   // pairwise merge for numerical stability
+  static_assert(step && !(step & (step - 1)), "step must be a power of 2");
   for (std::size_t k = step / 2; k >= 1; k >>= 1) {
     for (std::size_t i = 0; i < k; i++) {
       moments_arr[i] =
