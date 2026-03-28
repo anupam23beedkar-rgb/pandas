@@ -45,7 +45,8 @@ Moments accumulate_moments_simd::operator()(Arch, const double *values,
                                             std::size_t n, int skipna,
                                             const uint8_t *mask,
                                             int max_moment) {
-#if defined(XSIMD_NO_SUPPORTED_ARCHITECTURE)
+#if defined(XSIMD_NO_SUPPORTED_ARCHITECTURE) ||                                \
+    (defined(__EMSCRIPTEN__) && !defined(__wasm_simd128__))
   return serial(values, n, skipna, mask, max_moment);
 #else
   using batch_type = xsimd::batch<double, Arch>;
