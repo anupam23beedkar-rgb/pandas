@@ -12,51 +12,22 @@ The full license is in the LICENSE file, distributed with this software.
 #include <math.h>
 #include <stdint.h>
 
-static Moments accumulate_moments_serial(const double *values, std::size_t n,
-                                         int skipna, const uint8_t *mask,
-                                         int max_moment) {
-  Moments m = {0, 0.0, 0.0, 0.0, 0.0};
-  for (std::size_t i = 0; i < n; i++) {
-    double val = values[i];
-    if (mask && mask[i])
-      val = NAN;
-    if (skipna && std::isnan(val))
-      continue;
-    moments_add_value(&m, val, max_moment);
-  }
-  return m;
-}
-
-static inline Moments accumulate_moments_dispatch(const double *values,
-                                                  std::size_t n, int skipna,
-                                                  const uint8_t *mask,
-                                                  int max_moment) {
-  auto run_simd = [&](auto arch_tag) {
-    return pandas::moments::accumulate_moments_simd{}(arch_tag, values, n,
-                                                      skipna, mask, max_moment);
-  };
-
-#if defined(HAVE_AVX2)
-  if (xsimd::avx2::available())
-    return run_simd(xsimd::avx2{});
-#endif
-
-#if defined(HAVE_SSE2)
-  if (xsimd::sse2::available())
-    return run_simd(xsimd::sse2{});
-#endif
-
-#if defined(HAVE_NEON)
-  if (xsimd::neon64::available())
-    return run_simd(xsimd::neon64{});
-#endif
-
-  (void)run_simd;
-  return accumulate_moments_serial(values, n, skipna, mask, max_moment);
-}
-
 extern "C" Moments accumulate_moments_scalar(const double *values, size_t n,
                                              int skipna, const uint8_t *mask,
                                              int max_moment) {
-  return accumulate_moments_dispatch(values, n, skipna, mask, max_moment);
+  using arch_list = xsimd::arch_list<
+#if defined(HAVE_AVX2)
+      xsimd::avx2,
+#endif
+#if defined(HAVE_SSE2)
+      xsimd::sse2,
+#endif
+#if defined(HAVE_NEON)
+      xsimd::neon64,
+#endif
+      xsimd::unavailable>;
+
+  auto moments_dispatch =
+      xsimd::dispatch<arch_list>(pandas::moments::accumulate_moments_simd{});
+  return moments_dispatch(values, n, skipna, mask, max_moment);
 }
