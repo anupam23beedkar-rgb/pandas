@@ -16,13 +16,13 @@ extern "C" Moments accumulate_moments_scalar(const double *values, size_t n,
                                              int skipna, const uint8_t *mask,
                                              int max_moment) {
   using arch_list = xsimd::arch_list<
-#if defined(HAVE_AVX2)
+#if HAVE_AVX2
       xsimd::avx2,
 #endif
-#if defined(HAVE_SSE2)
+#if HAVE_SSE2
       xsimd::sse2,
 #endif
-#if defined(HAVE_NEON)
+#if HAVE_NEON
       xsimd::neon64,
 #endif
       xsimd::unavailable>;
