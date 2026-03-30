@@ -9,6 +9,6 @@ The full license is in the LICENSE file, distributed with this software.
 
 #include "pandas/moments_simd.hpp"
 
-template Moments
-pandas::moments::accumulate_moments_simd::operator()<xsimd::sse2>(
-    xsimd::sse2, const double *, std::size_t, int, const uint8_t *, int);
+namespace pandas::moments {
+MOMENTS_INSTANTIATE(xsimd::sse2);
+} // namespace pandas::moments

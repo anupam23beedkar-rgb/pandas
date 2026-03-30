@@ -9,6 +9,7 @@ The full license is in the LICENSE file, distributed with this software.
 
 #pragma once
 
+#include "moments_simdconfig.h"
 #include "pandas/moments.h"
 #include "xsimd/xsimd.hpp"
 
@@ -139,11 +140,34 @@ inline Moments accumulate_moments_simd::operator()<xsimd::unavailable>(
   return m;
 }
 
-// This should match the simd checks in `pandas/_libs/meson.build`.
-extern template Moments accumulate_moments_simd::operator()<xsimd::sse2>(
-    xsimd::sse2, const double *, std::size_t, int, const uint8_t *, int);
-extern template Moments accumulate_moments_simd::operator()<xsimd::avx2>(
-    xsimd::avx2, const double *, std::size_t, int, const uint8_t *, int);
-extern template Moments accumulate_moments_simd::operator()<xsimd::neon64>(
-    xsimd::neon64, const double *, std::size_t, int, const uint8_t *, int);
+#define MOMENTS_EXTERN_TEMPLATE(ARCH)                                          \
+  extern template Moments accumulate_moments_simd::operator()<ARCH>(           \
+      ARCH, const double *, std::size_t, int, const uint8_t *, int)
+
+#define MOMENTS_INSTANTIATE(ARCH)                                              \
+  template Moments accumulate_moments_simd::operator()<ARCH>(                  \
+      ARCH, const double *, std::size_t, int, const uint8_t *, int)
+
+#if HAVE_AVX2
+MOMENTS_EXTERN_TEMPLATE(xsimd::avx2);
+#endif
+#if HAVE_SSE2
+MOMENTS_EXTERN_TEMPLATE(xsimd::sse2);
+#endif
+#if HAVE_NEON
+MOMENTS_EXTERN_TEMPLATE(xsimd::neon64);
+#endif
+
+using moments_arch_list = xsimd::arch_list<
+#if HAVE_AVX2
+    xsimd::avx2,
+#endif
+#if HAVE_SSE2
+    xsimd::sse2,
+#endif
+#if HAVE_NEON
+    xsimd::neon64,
+#endif
+    xsimd::unavailable>;
+
 } // namespace pandas::moments
