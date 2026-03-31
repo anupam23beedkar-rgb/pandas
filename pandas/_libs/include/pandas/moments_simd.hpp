@@ -148,6 +148,9 @@ inline Moments accumulate_moments_simd::operator()<xsimd::unavailable>(
   template Moments accumulate_moments_simd::operator()<ARCH>(                  \
       ARCH, const double *, std::size_t, int, const uint8_t *, int)
 
+#if HAVE_AVX512F
+MOMENTS_EXTERN_TEMPLATE(xsimd::avx512f);
+#endif
 #if HAVE_AVX2
 MOMENTS_EXTERN_TEMPLATE(xsimd::avx2);
 #endif
@@ -159,6 +162,9 @@ MOMENTS_EXTERN_TEMPLATE(xsimd::neon64);
 #endif
 
 using moments_arch_list = xsimd::arch_list<
+#if HAVE_AVX512F
+    xsimd::avx512f,
+#endif
 #if HAVE_AVX2
     xsimd::avx2,
 #endif
