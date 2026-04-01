@@ -127,18 +127,7 @@ Moments accumulate_moments_simd::operator()(Arch, const double *values,
 template <>
 inline Moments accumulate_moments_simd::operator()<xsimd::unavailable>(
     xsimd::unavailable, const double *values, std::size_t n, int skipna,
-    const uint8_t *mask, int max_moment) {
-  Moments m = {0, 0.0, 0.0, 0.0, 0.0};
-  for (std::size_t i = 0; i < n; i++) {
-    double val = values[i];
-    if (mask && mask[i])
-      val = NAN;
-    if (skipna && std::isnan(val))
-      continue;
-    moments_add_value(&m, val, max_moment);
-  }
-  return m;
-}
+    const uint8_t *mask, int max_moment);
 
 #define MOMENTS_EXTERN_TEMPLATE(ARCH)                                          \
   extern template Moments accumulate_moments_simd::operator()<ARCH>(           \
