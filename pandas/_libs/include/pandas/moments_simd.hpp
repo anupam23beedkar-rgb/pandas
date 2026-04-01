@@ -125,8 +125,8 @@ Moments accumulate_moments_simd::operator()(Arch, const double *values,
 
 /// Scalar specialization in case of missing vectorization support.
 template <>
-inline Moments accumulate_moments_simd::operator()<xsimd::unavailable>(
-    xsimd::unavailable, const double *values, std::size_t n, int skipna,
+inline Moments accumulate_moments_simd::operator()<xsimd::common>(
+    xsimd::common, const double *values, std::size_t n, int skipna,
     const uint8_t *mask, int max_moment);
 
 #define MOMENTS_EXTERN_TEMPLATE(ARCH)                                          \
@@ -163,6 +163,7 @@ using arch_list = xsimd::arch_list<
 #if HAVE_NEON
     xsimd::neon64,
 #endif
-    xsimd::unavailable>;
+    xsimd::common> // scalar fallback. It's specialized with the dispatch
+    ;
 
 } // namespace pandas::moments

@@ -13,8 +13,8 @@ The full license is in the LICENSE file, distributed with this software.
 
 template <>
 inline Moments
-pandas::moments::accumulate_moments_simd::operator()<xsimd::unavailable>(
-    xsimd::unavailable, const double *values, std::size_t n, int skipna,
+pandas::moments::accumulate_moments_simd::operator()<xsimd::common>(
+    xsimd::common, const double *values, std::size_t n, int skipna,
     const uint8_t *mask, int max_moment) {
   Moments m = {0, 0.0, 0.0, 0.0, 0.0};
   for (std::size_t i = 0; i < n; i++) {
