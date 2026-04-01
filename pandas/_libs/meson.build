@@ -60,7 +60,7 @@ simd = import('unstable-simd')
 
 moments_simd = simd.check(
     'moments_simd',
-    # avx512f: 'src/moments_avx512f.cpp', # https://github.com/mesonbuild/meson/issues/2085
+    # avx512: 'src/moments_avx512cd.cpp', # https://github.com/mesonbuild/meson/issues/2085
     avx2: 'src/moments_avx2.cpp',
     sse2: 'src/moments_sse2.cpp',
     # neon: 'src/moments_neon.cpp', # https://github.com/mesonbuild/meson/issues/8156
@@ -93,19 +93,23 @@ if have_neon
     simd_config.set('HAVE_NEON', 1, description: 'Compiler supports neon.')
 endif
 
-avx512f_flag = cxx.get_id() == 'msvc' ? '/arch:AVX512' : '-mavx512f'
-have_avx512f = cxx.has_argument(avx512f_flag)
+avx512cd_flag = cxx.get_id() == 'msvc' ? '/arch:AVX512' : '-mavx512cd'
+have_avx512cd = cxx.has_argument(avx512cd_flag)
 
-if have_avx512f
-    libmoments_avx512f = static_library(
-        'moments_simd_avx512f',
-        'src/moments_avx512f.cpp',
+if have_avx512cd
+    libmoments_avx512cd = static_library(
+        'moments_simd_avx512cd',
+        'src/moments_avx512cd.cpp',
         include_directories: inc_pd,
         dependencies: [xsimd_dep],
-        cpp_args: [avx512f_flag],
+        cpp_args: [avx512cd_flag],
     )
-    simd_libs += [libmoments_avx512f]
-    simd_config.set('HAVE_AVX512F', 1, description: 'Compiler supports avx512f.')
+    simd_libs += [libmoments_avx512cd]
+    simd_config.set(
+        'HAVE_AVX512CD',
+        1,
+        description: 'Compiler supports avx512cd.',
+    )
 endif
 
 # Generate file with simd capabilities for moments

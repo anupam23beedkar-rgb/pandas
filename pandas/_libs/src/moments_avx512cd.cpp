@@ -10,5 +10,5 @@ The full license is in the LICENSE file, distributed with this software.
 #include "pandas/moments_simd.hpp"
 
 namespace pandas::moments {
-MOMENTS_INSTANTIATE(xsimd::avx512f);
+MOMENTS_INSTANTIATE(xsimd::avx512cd);
 } // namespace pandas::moments
