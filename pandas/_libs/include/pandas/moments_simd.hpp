@@ -150,7 +150,7 @@ MOMENTS_EXTERN_TEMPLATE(xsimd::sse2);
 MOMENTS_EXTERN_TEMPLATE(xsimd::neon64);
 #endif
 
-using moments_arch_list = xsimd::arch_list<
+using arch_list = xsimd::arch_list<
 #if HAVE_AVX512F
     xsimd::avx512f,
 #endif

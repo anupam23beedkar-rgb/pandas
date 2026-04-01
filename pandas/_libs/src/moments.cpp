@@ -31,7 +31,7 @@ pandas::moments::accumulate_moments_simd::operator()<xsimd::unavailable>(
 extern "C" Moments accumulate_moments_scalar(const double *values, size_t n,
                                              int skipna, const uint8_t *mask,
                                              int max_moment) {
-  auto moments_dispatch = xsimd::dispatch<pandas::moments::moments_arch_list>(
+  auto moments_dispatch = xsimd::dispatch<pandas::moments::arch_list>(
       pandas::moments::accumulate_moments_simd{});
   return moments_dispatch(values, n, skipna, mask, max_moment);
 }
