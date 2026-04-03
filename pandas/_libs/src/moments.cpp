@@ -37,11 +37,8 @@ void accumulate_moments_scalar(size_t n, const double *values, bool skipna,
       pandas::moments::accumulate_moments_simd{});
   Moments acc = moments_dispatch(values, n, skipna, mask, max_moment);
 
-  Moments tmp = (Moments){.n = static_cast<uint64_t>(*nobs),
-                          .mean = *mean,
-                          .m2 = *m2,
-                          .m3 = 0.0,
-                          .m4 = 0.0};
+  Moments tmp = {static_cast<uint64_t>(*nobs), *mean, *m2,
+                 /*m3=*/0.0, /*m4=*/0.0};
   if (max_moment >= 4) {
     tmp.m4 = *m4;
   }
