@@ -14,6 +14,28 @@ The full license is in the LICENSE file, distributed with this software.
 #include "xsimd/xsimd.hpp"
 
 namespace pandas::moments {
+namespace {
+void moments_add_valuem(Moments *moments, double val, int max_moment) {
+  double delta = val - moments->mean;
+  moments->n++;
+  double n = (double)moments->n;
+  double delta_n = delta / n;
+  double term1 = delta * delta_n * (n - 1.0);
+
+  if (max_moment >= 4) {
+    moments->m4 +=
+        delta_n *
+        (-4.0 * moments->m3 +
+         delta_n * (6.0 * moments->m2 + term1 * (n * n - 3.0 * n + 3.0)));
+  }
+  if (max_moment >= 3) {
+    moments->m3 += delta_n * (term1 * (n - 2.0) - 3.0 * moments->m2);
+  }
+  moments->m2 += term1;
+  moments->mean += delta_n;
+}
+} // namespace
+
 struct accumulate_moments_simd {
   template <class Arch>
   Moments operator()(Arch, const double *values, std::size_t n, int skipna,
@@ -97,7 +119,7 @@ Moments accumulate_moments_simd::operator()(Arch, const double *values,
 
   Moments moments_arr[step];
   for (size_t i = 0; i < step; i++) {
-    moments_arr[i] = {static_cast<int64_t>(n_arr[i]), mean_arr[i], m2_arr[i],
+    moments_arr[i] = {static_cast<uint64_t>(n_arr[i]), mean_arr[i], m2_arr[i],
                       m3_arr[i], m4_arr[i]};
   }
 
@@ -108,7 +130,7 @@ Moments accumulate_moments_simd::operator()(Arch, const double *values,
       val = NAN;
     if (skipna && std::isnan(val))
       continue;
-    moments_add_value(&moments_arr[i % step], val, max_moment);
+    moments_add_valuem(&moments_arr[i % step], val, max_moment);
   }
 
   // pairwise merge for numerical stability
