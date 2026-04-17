@@ -17,7 +17,7 @@ class TestAccumulator:
             ],
             dtype="M8[ns]",
         )
-        arr._freq = to_offset(arr.inferred_freq)
+        arr._freq = to_offset(arr._inferred_freq_str)
         result = arr._accumulate("cummin")
         expected = DatetimeArray._from_sequence(["2000-01-01"] * 3, dtype="M8[ns]")
         tm.assert_datetime_array_equal(result, expected)
@@ -43,6 +43,6 @@ class TestAccumulator:
             ],
             dtype="M8[ns]",
         )
-        arr._freq = to_offset(arr.inferred_freq)
+        arr._freq = to_offset(arr._inferred_freq_str)
         with pytest.raises(TypeError, match=f"Accumulation {func}"):
             arr._accumulate(func)
