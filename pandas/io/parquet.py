@@ -494,6 +494,13 @@ def to_parquet(
     -------
     bytes if no path argument is provided else None
     """
+
+    if "partitions_cols" in kwargs:
+        raise TypeError(
+            "to_parquet() got an unexpected keyword argument 'partitions_cols'. "
+            "Did you mean 'partition_cols'?"
+        )
+
     if isinstance(partition_cols, str):
         partition_cols = [partition_cols]
     if engine is not lib.no_default and engine == "auto":
