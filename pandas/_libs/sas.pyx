@@ -613,6 +613,10 @@ cdef class Parser:
         lengths = self.lengths
         offsets = self.offsets
         byte_chunk = self.byte_chunk
+        # Initialize both mode locals up front so the C compiler doesn't
+        # warn about maybe-uninitialized reads under -Werror.
+        enc_mode = 0
+        obj_mode = 0
         use_pa = self.use_pyarrow_strings
         if use_pa:
             str_values = self.str_values
