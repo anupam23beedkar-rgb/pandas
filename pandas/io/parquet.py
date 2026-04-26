@@ -39,6 +39,9 @@ from pandas.io.common import (
     stringify_path,
 )
 
+import inspect
+import pyarrow.parquet as pq
+
 if TYPE_CHECKING:
     from pandas._typing import (
         DtypeBackend,
@@ -496,9 +499,6 @@ def to_parquet(
     """
 
     if kwargs:
-        import inspect
-        import pyarrow.parquet as pq
-
         valid_kwargs = set(inspect.signature(pq.write_table).parameters.keys())
         valid_kwargs |= set(inspect.signature(pq.write_to_dataset).parameters.keys())
         unexpected = set(kwargs.keys()) - valid_kwargs
