@@ -495,11 +495,18 @@ def to_parquet(
     bytes if no path argument is provided else None
     """
 
-    if "partitions_cols" in kwargs:
-        raise TypeError(
-            "to_parquet() got an unexpected keyword argument 'partitions_cols'. "
-            "Did you mean 'partition_cols'?"
-        )
+    if kwargs:
+        import inspect
+        import pyarrow.parquet as pq
+
+        valid_kwargs = set(inspect.signature(pq.write_table).parameters.keys())
+        valid_kwargs |= set(inspect.signature(pq.write_to_dataset).parameters.keys())
+        unexpected = set(kwargs.keys()) - valid_kwargs
+        if unexpected:
+            raise TypeError(
+                f"to_parquet() got unexpected keyword argument(s): {unexpected}. "
+                f"Check the spelling of your keyword arguments."
+            )
 
     if isinstance(partition_cols, str):
         partition_cols = [partition_cols]
