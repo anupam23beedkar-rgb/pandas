@@ -39,8 +39,6 @@ from pandas.io.common import (
     stringify_path,
 )
 
-import inspect
-import pyarrow.parquet as pq
 
 if TYPE_CHECKING:
     from pandas._typing import (
@@ -499,14 +497,23 @@ def to_parquet(
     """
 
     if kwargs:
-        valid_kwargs = set(inspect.signature(pq.write_table).parameters.keys())
-        valid_kwargs |= set(inspect.signature(pq.write_to_dataset).parameters.keys())
-        unexpected = set(kwargs.keys()) - valid_kwargs
-        if unexpected:
-            raise TypeError(
-                f"to_parquet() got unexpected keyword argument(s): {unexpected}. "
-                f"Check the spelling of your keyword arguments."
+        import inspect
+
+        try:
+            import pyarrow.parquet as pq
+
+            valid_kwargs = set(inspect.signature(pq.write_table).parameters.keys())
+            valid_kwargs |= set(
+                inspect.signature(pq.write_to_dataset).parameters.keys()
             )
+            unexpected = set(kwargs.keys()) - valid_kwargs
+            if unexpected:
+                raise TypeError(
+                    f"to_parquet() got unexpected keyword argument(s): {unexpected}. "
+                    f"Check the spelling of your keyword arguments."
+                )
+        except ImportError:
+            pass
 
     if isinstance(partition_cols, str):
         partition_cols = [partition_cols]
