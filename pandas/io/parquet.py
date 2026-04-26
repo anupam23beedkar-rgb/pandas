@@ -499,14 +499,20 @@ def to_parquet(
     """
 
     if kwargs:
-        valid_kwargs = set(inspect.signature(pq.write_table).parameters.keys())
-        valid_kwargs |= set(inspect.signature(pq.write_to_dataset).parameters.keys())
-        unexpected = set(kwargs.keys()) - valid_kwargs
-        if unexpected:
-            raise TypeError(
-                f"to_parquet() got unexpected keyword argument(s): {unexpected}. "
-                f"Check the spelling of your keyword arguments."
+        try:
+            valid_kwargs = set(inspect.signature(pq.write_table).parameters.keys())
+            valid_kwargs |= set(
+                inspect.signature(pq.write_to_dataset).parameters.keys()
             )
+
+            unexpected = set(kwargs.keys()) - valid_kwargs
+            if unexpected:
+                raise TypeError(
+                    f"to_parquet() got unexpected keyword argument(s): {unexpected}. "
+                    f"Check the spelling of your keyword arguments."
+                )
+        except (ImportError, AttributeError):
+            pass
 
     if isinstance(partition_cols, str):
         partition_cols = [partition_cols]
