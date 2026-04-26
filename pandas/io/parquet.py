@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import inspect
 import io
 import json
 import os
@@ -15,6 +16,8 @@ from warnings import (
     catch_warnings,
     filterwarnings,
 )
+
+import pyarrow.parquet as pq
 
 from pandas._config.config import _global_config as config
 
@@ -38,9 +41,6 @@ from pandas.io.common import (
     is_url,
     stringify_path,
 )
-
-import inspect
-import pyarrow.parquet as pq
 
 if TYPE_CHECKING:
     from pandas._typing import (
