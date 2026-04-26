@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import inspect
 import io
 import json
 import os
@@ -15,6 +16,8 @@ from warnings import (
     catch_warnings,
     filterwarnings,
 )
+
+import pyarrow.parquet as pq
 
 from pandas._config.config import _global_config as config
 
@@ -38,7 +41,6 @@ from pandas.io.common import (
     is_url,
     stringify_path,
 )
-
 
 if TYPE_CHECKING:
     from pandas._typing import (
@@ -497,23 +499,14 @@ def to_parquet(
     """
 
     if kwargs:
-        import inspect
-
-        try:
-            import pyarrow.parquet as pq
-
-            valid_kwargs = set(inspect.signature(pq.write_table).parameters.keys())
-            valid_kwargs |= set(
-                inspect.signature(pq.write_to_dataset).parameters.keys()
+        valid_kwargs = set(inspect.signature(pq.write_table).parameters.keys())
+        valid_kwargs |= set(inspect.signature(pq.write_to_dataset).parameters.keys())
+        unexpected = set(kwargs.keys()) - valid_kwargs
+        if unexpected:
+            raise TypeError(
+                f"to_parquet() got unexpected keyword argument(s): {unexpected}. "
+                f"Check the spelling of your keyword arguments."
             )
-            unexpected = set(kwargs.keys()) - valid_kwargs
-            if unexpected:
-                raise TypeError(
-                    f"to_parquet() got unexpected keyword argument(s): {unexpected}. "
-                    f"Check the spelling of your keyword arguments."
-                )
-        except ImportError:
-            pass
 
     if isinstance(partition_cols, str):
         partition_cols = [partition_cols]
