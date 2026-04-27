@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import inspect
 import io
 import json
 import os
@@ -15,6 +16,8 @@ from warnings import (
     catch_warnings,
     filterwarnings,
 )
+
+import pyarrow.parquet as pq
 
 from pandas._config.config import _global_config as config
 
@@ -494,6 +497,23 @@ def to_parquet(
     -------
     bytes if no path argument is provided else None
     """
+
+    if kwargs:
+        try:
+            valid_kwargs = set(inspect.signature(pq.write_table).parameters.keys())
+            valid_kwargs |= set(
+                inspect.signature(pq.write_to_dataset).parameters.keys()
+            )
+
+            unexpected = set(kwargs.keys()) - valid_kwargs
+            if unexpected:
+                raise TypeError(
+                    f"to_parquet() got unexpected keyword argument(s): {unexpected}. "
+                    f"Check the spelling of your keyword arguments."
+                )
+        except (ImportError, AttributeError):
+            pass
+
     if isinstance(partition_cols, str):
         partition_cols = [partition_cols]
     if engine is not lib.no_default and engine == "auto":
