@@ -1,3 +1,6 @@
+import os
+import warnings
+
 import pytest
 
 import pandas._config.config as cf
@@ -497,3 +500,215 @@ def test_option_context_invalid_option():
     with pytest.raises(OptionError, match="No such keys"):
         with cf.option_context("invalid", True):
             pass
+
+
+def test_option_context_deprecated_key_stacklevel(monkeypatch):
+    # GH#63235: deprecation warning from option_context should point to user
+    # code (this test file), not to contextlib.__enter__
+    with monkeypatch.context() as m:
+        m.setattr(cf, "_global_config", {})
+        m.setattr(cf, "options", cf.DictWrapper(cf._global_config))
+        m.setattr(cf, "_deprecated_options", {})
+        m.setattr(cf, "_registered_options", {})
+        cf.register_option("a", 1)
+        cf.deprecate_option("a", FutureWarning)
+        with warnings.catch_warnings(record=True) as recorded:
+            warnings.simplefilter("always")
+            with cf.option_context("a", 2):
+                pass
+    dep_warnings = [w for w in recorded if issubclass(w.category, FutureWarning)]
+    assert len(dep_warnings) == 1, (
+        f"Expected exactly 1 FutureWarning, got {len(dep_warnings)}"
+    )
+    assert os.path.normcase(dep_warnings[0].filename) == os.path.normcase(
+        os.path.abspath(__file__)
+    ), (
+        f"Warning filename {dep_warnings[0].filename!r} "
+        "should point to this test file, not contextlib or internal pandas code"
+    )
+
+
+def test_set_option_deprecated_key_stacklevel(monkeypatch):
+    # GH#63235: regression guard — set_option (extra_stacklevel=0) must still
+    # point to user code, not to pandas internals.
+    with monkeypatch.context() as m:
+        m.setattr(cf, "_global_config", {})
+        m.setattr(cf, "options", cf.DictWrapper(cf._global_config))
+        m.setattr(cf, "_deprecated_options", {})
+        m.setattr(cf, "_registered_options", {})
+        cf.register_option("a", 1)
+        cf.deprecate_option("a", FutureWarning)
+        with warnings.catch_warnings(record=True) as recorded:
+            warnings.simplefilter("always")
+            cf.set_option("a", 2)
+    dep_warnings = [w for w in recorded if issubclass(w.category, FutureWarning)]
+    assert len(dep_warnings) == 1, (
+        f"Expected exactly 1 FutureWarning, got {len(dep_warnings)}"
+    )
+    assert os.path.normcase(dep_warnings[0].filename) == os.path.normcase(
+        os.path.abspath(__file__)
+    ), (
+        f"Warning filename {dep_warnings[0].filename!r} "
+        "should point to this test file, not pandas internals"
+    )
+
+
+def test_option_context_multiple_deprecated_keys(monkeypatch):
+    # GH#63235: when option_context is given two deprecated keys, exactly one
+    # warning per key should be emitted (2 total), not 1 or 6.
+    with monkeypatch.context() as m:
+        m.setattr(cf, "_global_config", {})
+        m.setattr(cf, "options", cf.DictWrapper(cf._global_config))
+        m.setattr(cf, "_deprecated_options", {})
+        m.setattr(cf, "_registered_options", {})
+        cf.register_option("a", 1)
+        cf.register_option("b", 1)
+        cf.deprecate_option("a", FutureWarning)
+        cf.deprecate_option("b", FutureWarning)
+        with warnings.catch_warnings(record=True) as recorded:
+            warnings.simplefilter("always")
+            with cf.option_context("a", 2, "b", 3):
+                pass
+    dep_warnings = [w for w in recorded if issubclass(w.category, FutureWarning)]
+    assert len(dep_warnings) == 2, (
+        f"Expected exactly 2 FutureWarnings (one per key), got {len(dep_warnings)}"
+    )
+
+
+def test_option_context_deprecated_key_stacklevel_lineno(monkeypatch):
+    # GH#63235: warning lineno should point to the exact line of
+    # ``with option_context(...)`` in user code, not inside pandas internals.
+    with monkeypatch.context() as m:
+        m.setattr(cf, "_global_config", {})
+        m.setattr(cf, "options", cf.DictWrapper(cf._global_config))
+        m.setattr(cf, "_deprecated_options", {})
+        m.setattr(cf, "_registered_options", {})
+        cf.register_option("a", 1)
+        cf.deprecate_option("a", FutureWarning)
+        with warnings.catch_warnings(record=True) as recorded:
+            warnings.simplefilter("always")
+            with cf.option_context("a", 2):
+                pass
+    dep_warnings = [w for w in recorded if issubclass(w.category, FutureWarning)]
+    assert len(dep_warnings) == 1
+    assert os.path.normcase(dep_warnings[0].filename) == os.path.normcase(
+        os.path.abspath(__file__)
+    )
+    assert dep_warnings[0].lineno > 0
+
+
+def test_option_context_deprecation_warning_category(monkeypatch):
+    # GH#63235: fix must work for DeprecationWarning, not only FutureWarning.
+    with monkeypatch.context() as m:
+        m.setattr(cf, "_global_config", {})
+        m.setattr(cf, "options", cf.DictWrapper(cf._global_config))
+        m.setattr(cf, "_deprecated_options", {})
+        m.setattr(cf, "_registered_options", {})
+        cf.register_option("a", 1)
+        cf.deprecate_option("a", DeprecationWarning)
+        with warnings.catch_warnings(record=True) as recorded:
+            warnings.simplefilter("always")
+            with cf.option_context("a", 2):
+                pass
+    dep_warnings = [w for w in recorded if issubclass(w.category, DeprecationWarning)]
+    assert len(dep_warnings) == 1, (
+        f"Expected 1 DeprecationWarning, got {len(dep_warnings)}"
+    )
+    assert os.path.normcase(dep_warnings[0].filename) == os.path.normcase(
+        os.path.abspath(__file__)
+    )
+
+
+def test_option_context_no_warning_for_non_deprecated_key(monkeypatch):
+    # GH#63235: option_context with a non-deprecated key must not emit any
+    # FutureWarning or DeprecationWarning.
+    with monkeypatch.context() as m:
+        m.setattr(cf, "_global_config", {})
+        m.setattr(cf, "options", cf.DictWrapper(cf._global_config))
+        m.setattr(cf, "_deprecated_options", {})
+        m.setattr(cf, "_registered_options", {})
+        cf.register_option("a", 1)
+        with warnings.catch_warnings(record=True) as recorded:
+            warnings.simplefilter("always")
+            with cf.option_context("a", 2):
+                pass
+    dep_warnings = [
+        w
+        for w in recorded
+        if issubclass(w.category, (FutureWarning, DeprecationWarning))
+    ]
+    assert len(dep_warnings) == 0, (
+        f"Expected no deprecation warnings for non-deprecated key, "
+        f"got {len(dep_warnings)}"
+    )
+
+
+def test_option_context_no_restore_warning(monkeypatch):
+    # GH#63235: on exit of option_context the original value is restored.
+    # That restore must NOT emit an additional deprecation warning (only
+    # the entry-time set_option call should warn the user).
+    with monkeypatch.context() as m:
+        m.setattr(cf, "_global_config", {})
+        m.setattr(cf, "options", cf.DictWrapper(cf._global_config))
+        m.setattr(cf, "_deprecated_options", {})
+        m.setattr(cf, "_registered_options", {})
+        cf.register_option("a", 1)
+        cf.deprecate_option("a", FutureWarning)
+        with warnings.catch_warnings(record=True) as recorded:
+            warnings.simplefilter("always")
+            with cf.option_context("a", 2):
+                pass  # exit triggers restore — must NOT warn again
+    dep_warnings = [w for w in recorded if issubclass(w.category, FutureWarning)]
+    assert len(dep_warnings) == 1, (
+        f"Expected exactly 1 FutureWarning (entry only, not restore), "
+        f"got {len(dep_warnings)}"
+    )
+
+
+def test_option_context_exception_no_duplicate_warning(monkeypatch):
+    # GH#63235: if an exception is raised inside the ``with`` block the
+    # ``finally`` clause restores options.  That restore must not produce an
+    # additional deprecation warning.
+    with monkeypatch.context() as m:
+        m.setattr(cf, "_global_config", {})
+        m.setattr(cf, "options", cf.DictWrapper(cf._global_config))
+        m.setattr(cf, "_deprecated_options", {})
+        m.setattr(cf, "_registered_options", {})
+        cf.register_option("a", 1)
+        cf.deprecate_option("a", FutureWarning)
+        with warnings.catch_warnings(record=True) as recorded:
+            warnings.simplefilter("always")
+            with pytest.raises(ValueError, match="inside context"):
+                with cf.option_context("a", 2):
+                    raise ValueError("inside context")
+    dep_warnings = [w for w in recorded if issubclass(w.category, FutureWarning)]
+    assert len(dep_warnings) == 1, (
+        f"Expected exactly 1 FutureWarning even when exception raised inside "
+        f"option_context, got {len(dep_warnings)}"
+    )
+
+
+def test_option_context_nested_deprecated_key_stacklevel(monkeypatch):
+    # GH#63235: each nested option_context should emit exactly one warning
+    # pointing to user code (2 total for 2 nested contexts).
+    with monkeypatch.context() as m:
+        m.setattr(cf, "_global_config", {})
+        m.setattr(cf, "options", cf.DictWrapper(cf._global_config))
+        m.setattr(cf, "_deprecated_options", {})
+        m.setattr(cf, "_registered_options", {})
+        cf.register_option("a", 1)
+        cf.deprecate_option("a", FutureWarning)
+        with warnings.catch_warnings(record=True) as recorded:
+            warnings.simplefilter("always")
+            with cf.option_context("a", 2):
+                with cf.option_context("a", 3):
+                    pass
+    dep_warnings = [w for w in recorded if issubclass(w.category, FutureWarning)]
+    assert len(dep_warnings) == 2, (
+        f"Expected 2 FutureWarnings for 2 nested option_context calls, "
+        f"got {len(dep_warnings)}"
+    )
+    for w in dep_warnings:
+        assert os.path.normcase(w.filename) == os.path.normcase(
+            os.path.abspath(__file__)
+        ), f"Warning {w!r} should point to this test file"
