@@ -650,7 +650,10 @@ class ArrowExtensionArray(
             mask = None
             if is_nan_na():
                 try:
-                    arr_value = np.asarray(value)
+                    # GH#64578: use dtype=object to preserve scalar types
+                    # (e.g. np.nan stays float, not coerced to string 'nan')
+                    # so that isna() correctly identifies NA entries.
+                    arr_value = np.asarray(value, dtype=object)
                     if arr_value.ndim > 1:
                         # e.g. test_fixed_size_list we have list data.  ndim > 1
                         #  means there were no scalar (NA) entries.
