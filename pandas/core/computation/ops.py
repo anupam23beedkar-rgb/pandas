@@ -115,6 +115,16 @@ class Term:
             self.env.scope[local_name], type
         ):
             is_local = False
+        elif (
+            not str(self.name).startswith(LOCAL_TAG)
+            and self.env.has_resolvers
+            and local_name in self.env.resolvers
+        ):
+            # Column names take priority over DEFAULT_GLOBALS non-type values.
+            # e.g., a column named 'inf' should shadow np.inf (GH#35695).
+            # We only override when is_local was set due to DEFAULT_GLOBALS,
+            # not when it was set due to an @-prefixed local variable.
+            is_local = False
 
         res = self.env.resolve(local_name, is_local=is_local)
         self.update(res)
