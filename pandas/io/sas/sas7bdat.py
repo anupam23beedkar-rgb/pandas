@@ -36,6 +36,7 @@ from pandas._libs.sas import (
     get_subheader_index,
 )
 from pandas._libs.tslibs.conversion import cast_from_unit_vectorized
+from pandas.compat._optional import import_optional_dependency
 from pandas.errors import EmptyDataError
 
 import pandas as pd
@@ -58,6 +59,24 @@ if TYPE_CHECKING:
 
 _unix_origin = Timestamp("1970-01-01")
 _sas_origin = Timestamp("1960-01-01")
+
+# Encodings the Cython hot loop can turn into utf-8 (and into Python str) in
+# place, without dispatching to the codecs registry per cell.
+#   mode 0 = byte stream is already valid utf-8 (utf-8 / ascii)
+#   mode 1 = single-byte latin-1, expanded to utf-8 inline
+_FAST_PATH_ENCODINGS = {
+    "utf-8": 0,
+    "utf8": 0,
+    "u8": 0,
+    "ascii": 0,
+    "us-ascii": 0,
+    "latin-1": 1,
+    "latin1": 1,
+    "iso-8859-1": 1,
+    "iso8859-1": 1,
+    "8859": 1,
+    "cp819": 1,
+}
 
 # SAS uses a modified Gregorian calendar where years divisible by 4000 are
 # not leap years (unlike proleptic Gregorian). These are the SAS day counts
@@ -84,38 +103,34 @@ def _sas_to_gregorian_correction(values: np.ndarray, unit: str) -> np.ndarray:
     return correction
 
 
-def _convert_datetimes(sas_datetimes: pd.Series, unit: str) -> pd.Series:
+def _convert_datetimes(sas_datetimes: np.ndarray, unit: str) -> np.ndarray:
     """
-    Convert to Timestamp if possible, otherwise to datetime.datetime.
-    SAS float64 lacks precision for more than ms resolution so the fit
-    to datetime.datetime is ok.
+    Convert SAS float64 day/second counts to numpy datetime64 values.
 
     Parameters
     ----------
-    sas_datetimes : {Series, Sequence[float]}
+    sas_datetimes : np.ndarray of float64
        Dates or datetimes in SAS
     unit : {'d', 's'}
        "d" if the floats represent dates, "s" for datetimes
 
     Returns
     -------
-    Series
-       Series of datetime64 dtype or datetime.datetime.
+    np.ndarray
+       1-D array of datetime64 dtype.
     """
     td = (_sas_origin - _unix_origin).as_unit("s")
     if unit == "s":
-        corrected = sas_datetimes._values + _sas_to_gregorian_correction(
-            sas_datetimes._values, unit="s"
+        corrected = sas_datetimes + _sas_to_gregorian_correction(
+            sas_datetimes, unit="s"
         )
         millis = cast_from_unit_vectorized(corrected, unit="s", out_unit="ms")
-        dt64ms = millis.view("M8[ms]") + td
-        return pd.Series(dt64ms, index=sas_datetimes.index, copy=False)
+        return millis.view("M8[ms]") + td
     else:
-        corrected = sas_datetimes._values + _sas_to_gregorian_correction(
-            sas_datetimes._values, unit="d"
+        corrected = sas_datetimes + _sas_to_gregorian_correction(
+            sas_datetimes, unit="d"
         )
-        vals = np.array(corrected, dtype="M8[D]") + td
-        return pd.Series(vals, dtype="M8[s]", index=sas_datetimes.index, copy=False)
+        return (np.array(corrected, dtype="M8[D]") + td).astype("M8[s]")
 
 
 class _Column:
@@ -695,8 +710,8 @@ class SAS7BDATReader(SASReader):
         nd = self._column_types.count(b"d")
         ns = self._column_types.count(b"s")
 
-        self._string_chunk = np.empty((ns, nrows), dtype=object)
         self._byte_chunk = np.zeros((nd, 8 * nrows), dtype=np.uint8)
+        self._setup_string_buffers(ns, nrows)
 
         self._current_row_in_chunk_index = 0
         p = Parser(self)
@@ -707,6 +722,69 @@ class SAS7BDATReader(SASReader):
             rslt = rslt.set_index(self.index)
 
         return rslt
+
+    def _setup_string_buffers(self, ns: int, nrows: int) -> None:
+        """Allocate per-chunk buffers for string columns and pick a Cython
+        decode mode (see ``_FAST_PATH_ENCODINGS``).
+
+        Two paths exist beyond the legacy bytes-object array:
+
+        * **pyarrow path** (``_use_pyarrow_strings=True``): the Cython parser
+          writes utf-8 bytes + int64 offsets + valid bytes directly into
+          flat per-column buffers, which are wrapped in
+          ``pa.LargeStringArray.from_buffers`` in ``_chunk_to_dataframe``.
+          Picked when pyarrow is installed, the user has opted in to the
+          string dtype, and the source encoding is in the fast-path table.
+
+        * **direct-str path** (``_str_object_mode != 0``): the Cython parser
+          still writes into the object array, but produces ``str`` objects
+          via ``PyUnicode_FromStringAndSize`` (utf-8/ascii) or
+          ``PyUnicode_DecodeLatin1`` (latin-1) instead of ``bytes``. Used
+          when the pyarrow path doesn't apply but the encoding is known.
+        """
+        enc = (self.encoding or "").lower() if self.convert_text else ""
+        enc_mode = _FAST_PATH_ENCODINGS.get(enc)
+
+        use_pa = ns > 0 and enc_mode is not None and using_string_dtype()
+        if use_pa:
+            try:
+                import_optional_dependency("pyarrow")
+            except ImportError:
+                use_pa = False
+
+        if not use_pa:
+            self._use_pyarrow_strings = False
+            self._string_chunk = np.empty((ns, nrows), dtype=object)
+            # 1 = utf-8/ascii (PyUnicode_FromStringAndSize)
+            # 2 = latin-1 (PyUnicode_DecodeLatin1)
+            # 0 = raw bytes; _chunk_to_dataframe falls back to Series.str.decode
+            if enc_mode == 0:
+                self._str_object_mode = 1
+            elif enc_mode == 1:
+                self._str_object_mode = 2
+            else:
+                self._str_object_mode = 0
+            return
+
+        # Per-column upper bound on utf-8 bytes: latin-1 -> utf-8 doubles
+        # the worst case; utf-8/ascii is 1:1.
+        expansion = 2 if enc_mode == 1 else 1
+        col_starts = np.empty(ns, dtype=np.int64)
+        running = 0
+        js = 0
+        for j in range(self.column_count):
+            if self._column_types[j] == b"s":
+                col_starts[js] = running
+                running += self._column_data_lengths[j] * nrows * expansion
+                js += 1
+
+        self._use_pyarrow_strings = True
+        self._str_object_mode = 0
+        self._str_encoding_mode = enc_mode
+        self._str_col_starts = col_starts
+        self._str_values_buf = np.empty(running, dtype=np.uint8)
+        self._str_offsets = np.zeros((ns, nrows + 1), dtype=np.int64)
+        self._str_valid = np.ones((ns, nrows), dtype=np.uint8)
 
     def _read_page_data(self):
         """Read the next page from the file. Returns True if EOF."""
@@ -745,34 +823,88 @@ class SAS7BDATReader(SASReader):
         n = self._current_row_in_chunk_index
         m = self._current_row_in_file_index
         ix = range(m - n, m)
-        rslt = {}
 
-        js, jb = 0, 0
         infer_string = using_string_dtype()
+        arrays: list = []
+        js, jb = 0, 0
         for j in range(self.column_count):
-            name = self.column_names[j]
-
             if self._column_types[j] == b"d":
                 col_arr = self._byte_chunk[jb, :].view(dtype=self.byte_order + "d")
-                rslt[name] = pd.Series(col_arr, dtype=np.float64, index=ix, copy=False)
+                if col_arr.dtype != np.float64:
+                    # byte-swap big-endian SAS data to native order
+                    col_arr = col_arr.astype(np.float64)
                 convert_type = self._column_convert_types[j]
                 if convert_type is not None:
-                    rslt[name] = _convert_datetimes(rslt[name], convert_type)
+                    col_arr = _convert_datetimes(col_arr, convert_type)
+                arrays.append(col_arr)
                 jb += 1
             elif self._column_types[j] == b"s":
-                rslt[name] = pd.Series(self._string_chunk[js, :], index=ix, copy=False)
-                if self.convert_text and (self.encoding is not None):
-                    rslt[name] = self._decode_string(rslt[name].str)
-                    if infer_string:
-                        rslt[name] = rslt[name].astype("str")
-
+                arrays.append(self._build_string_column(js, n, infer_string))
                 js += 1
             else:
                 self.close()
                 raise ValueError(f"unknown column type {self._column_types[j]!r}")
 
-        df = DataFrame(rslt, columns=self.column_names, index=ix, copy=False)
+        # Some pathological files (GH#47099) report fewer columns than they
+        # have names; the loop above only fills up to column_count, so we
+        # reindex to surface the remaining names as all-NaN columns.
+        if len(arrays) == len(self.column_names):
+            columns = self.column_names
+        else:
+            columns = self.column_names[: len(arrays)]
+        df = DataFrame._from_arrays(
+            arrays, columns=columns, index=ix, verify_integrity=False
+        )
+        if len(arrays) != len(self.column_names):
+            df = df.reindex(columns=self.column_names)
         return df
+
+    def _build_string_column(self, js: int, nrows: int, infer_string: bool):
+        """Return the value array for the ``js``-th string column."""
+        if self._use_pyarrow_strings:
+            return self._build_pyarrow_string_column(js, nrows)
+
+        col_obj = self._string_chunk[js, :]
+        if not (self.convert_text and self.encoding is not None):
+            # Raw-bytes mode (encoding=None or convert_text=False).
+            return col_obj
+        if self._str_object_mode != 0:
+            # Cython already produced str cells; just promote dtype if asked.
+            if infer_string:
+                return pd.Series(col_obj, copy=False).astype("str")._values
+            return col_obj
+        # Slow fallback: per-cell Series.str.decode for arbitrary encodings.
+        decoded = self._decode_string(pd.Series(col_obj, copy=False).str)
+        if infer_string:
+            decoded = decoded.astype("str")
+        return decoded._values
+
+    def _build_pyarrow_string_column(self, js: int, nrows: int):
+        """Wrap the Cython-populated string buffers for column ``js`` as a
+        large_string ArrowStringArray with ``StringDtype(na_value=nan)`` (the
+        dtype the legacy ``.astype("str")`` path produced)."""
+        import pyarrow as pa
+
+        from pandas.core.arrays.string_arrow import ArrowStringArray
+
+        offsets = np.ascontiguousarray(self._str_offsets[js, : nrows + 1])
+        col_start = int(self._str_col_starts[js])
+        values = self._str_values_buf[col_start : col_start + int(offsets[-1])]
+
+        valid = self._str_valid[js, :nrows]
+        if valid.all():
+            validity_buf = None
+        else:
+            validity_buf = pa.py_buffer(np.packbits(valid, bitorder="little").tobytes())
+
+        pa_arr = pa.Array.from_buffers(
+            pa.large_string(),
+            nrows,
+            [validity_buf, pa.py_buffer(offsets), pa.py_buffer(values)],
+        )
+        return ArrowStringArray(
+            pa.chunked_array([pa_arr]), dtype=pd.StringDtype(na_value=np.nan)
+        )
 
     def _decode_string(self, b):
         return b.decode(self.encoding or self.default_encoding)
