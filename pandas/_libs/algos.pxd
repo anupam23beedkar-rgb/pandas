@@ -6,6 +6,7 @@ from libc.math cimport (
 from numpy cimport (
     float64_t,
     int64_t,
+    uint8_t,
 )
 
 from pandas._libs.dtypes cimport (
@@ -17,37 +18,29 @@ from pandas._libs.dtypes cimport (
 cdef numeric_t kth_smallest_c(numeric_t* arr, Py_ssize_t k, Py_ssize_t n) noexcept nogil
 
 
-@cython.cdivision(True)
-cdef inline void moments_add_value(
-    float64_t val,
-    int64_t* nobs,
-    float64_t* mean,
-    float64_t* m2,
-    float64_t* m3,
-    float64_t* m4,
-    int max_moment,
-) noexcept nogil:
-    cdef:
-        float64_t n
-        float64_t delta = val - mean[0]
-        float64_t delta_n, term1
+cdef extern from "pandas/moments.h":
+    void moments_add_value(
+       float64_t val,
+       int64_t* nobs,
+       float64_t* mean,
+       float64_t* m2,
+       float64_t* m3,
+       float64_t* m4,
+       int max_moment,
+    ) noexcept nogil
 
-    nobs[0] += 1
-    n = <float64_t>nobs[0]
-    delta_n = delta / n
-    term1 = delta * delta_n * (n - 1.0)
-
-    if max_moment >= 4:
-        m4[0] += delta_n * (
-                -4.0 * m3[0]
-                + delta_n * (
-                    6.0 * m2[0] + term1 * (n * n - 3.0 * n + 3.0)
-                    )
-                )
-    if max_moment >= 3:
-        m3[0] += delta_n * (term1 * (n - 2.0) - 3.0 * m2[0])
-    m2[0] += term1
-    mean[0] += delta_n
+    void accumulate_moments_scalar(
+        size_t n,
+        const float64_t* values,
+        bint skipna,
+        const uint8_t* mask,
+        int64_t* nobs,
+        float64_t* mean,
+        float64_t* m2,
+        float64_t* m3,
+        float64_t* m4,
+        int max_moment,
+    ) noexcept nogil
 
 
 @cython.cdivision(True)

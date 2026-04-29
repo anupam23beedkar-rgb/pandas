@@ -1602,33 +1602,6 @@ def diff_2d(
 
 @cython.boundscheck(False)
 @cython.wraparound(False)
-cdef void accumulate_moments_scalar(
-    const float64_t[:] values,
-    bint skipna,
-    const uint8_t[:] mask,
-    int64_t* nobs,
-    float64_t* mean,
-    float64_t* m2,
-    float64_t* m3,
-    float64_t* m4,
-    int max_moment,
-) noexcept nogil:
-    cdef:
-        Py_ssize_t i, n = len(values)
-        bint uses_mask = mask is not None
-        float64_t val
-
-    for i in range(n):
-        val = values[i]
-        if uses_mask and mask[i]:
-            val = NaN
-        if skipna and isnan(val):
-            continue
-        moments_add_value(val, nobs, mean, m2, m3, m4, max_moment)
-
-
-@cython.boundscheck(False)
-@cython.wraparound(False)
 cdef void accumulate_moments_axis(
     const float64_t[:, :] values,
     bint skipna,
@@ -1658,11 +1631,17 @@ cdef void accumulate_moments_axis(
         nouter = nrows
         ninner = ncols
 
+    # PERF: The outer dimension is embarrassingly parallel
     for i in range(nouter):
         if max_moment >= 3:
             m3_ptr = &m3[i]
         if max_moment >= 4:
             m4_ptr = &m4[i]
+        # PERF: If it's possible to enforce contiguity in the last dimension,
+        # it's possible to use accumulate_moments_scalar with SIMD instructions.
+        # It may create more threads if OMP_NESTED is enabled and the outer loop
+        # is run in parallel.
+        # If it doesn't run in parallel, it will at least use SIMD instructions.
         for j in range(ninner):
             val = values[j, i] if axis == 0 else values[i, j]
             if uses_mask and (mask[j, i] if axis == 0 else mask[i, j]):
@@ -1676,16 +1655,20 @@ cdef void accumulate_moments_axis(
 @cython.boundscheck(False)
 @cython.wraparound(False)
 def scalar_skew(
-    const float64_t[:] values,
+    const float64_t[::1] values,
     bint skipna,
-    const uint8_t[:] mask,
+    const uint8_t[::1] mask,
 ) -> float:
     cdef:
         int64_t nobs = 0
         float64_t mean = 0.0, m2 = 0.0, m3 = 0.0
+        size_t n = <size_t>values.shape[0]
+        const float64_t* p_values = &values[0]
+        const uint8_t* p_mask = &mask[0] if mask is not None else NULL
 
     with nogil:
-        accumulate_moments_scalar(values, skipna, mask, &nobs, &mean, &m2, &m3, NULL, 3)
+        accumulate_moments_scalar(n, p_values, skipna, p_mask,
+                                  &nobs, &mean, &m2, &m3, NULL, 3)
 
     return calc_skew(nobs, m2, m3)
 
@@ -1693,16 +1676,20 @@ def scalar_skew(
 @cython.boundscheck(False)
 @cython.wraparound(False)
 def scalar_kurt(
-    const float64_t[:] values,
+    const float64_t[::1] values,
     bint skipna,
-    const uint8_t[:] mask,
+    const uint8_t[::1] mask,
 ) -> float:
     cdef:
         int64_t nobs = 0
         float64_t mean = 0.0, m2 = 0.0, m3 = 0.0, m4 = 0.0
+        size_t n = <size_t>values.shape[0]
+        const float64_t* p_values = &values[0]
+        const uint8_t* p_mask = &mask[0] if mask is not None else NULL
 
     with nogil:
-        accumulate_moments_scalar(values, skipna, mask, &nobs, &mean, &m2, &m3, &m4, 4)
+        accumulate_moments_scalar(n, p_values, skipna, p_mask,
+                                  &nobs, &mean, &m2, &m3, &m4, 4)
 
     return calc_kurt(nobs, m2, m4)
 
